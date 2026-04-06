@@ -1,14 +1,40 @@
 {
   "name": "code-ide",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "A VS Code-like IDE with multi-language support",
+  "keywords": [
+    "ide",
+    "code-editor",
+    "monaco",
+    "nextjs",
+    "react",
+    "typescript"
+  ],
+  "author": "Code IDE Team",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maharshi88640/codecraft-ide.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maharshi88640/codecraft-ide/issues"
+  },
+  "homepage": "https://github.com/maharshi88640/codecraft-ide#readme",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "lint:fix": "eslint --fix",
+    "type-check": "tsc --noEmit",
+    "build:analyze": "ANALYZE=true npm run build",
+    "docker:build": "docker build -t code-ide .",
+    "docker:run": "docker run -p 3000:3000 code-ide"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.0.8",
+    "@lemonsqueezy/lemonsqueezy.js": "^4.0.0",
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^1.7.0",
     "monaco-editor": "^0.55.1",
@@ -26,5 +52,9 @@
     "eslint-config-next": "16.2.2",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "npm": ">=8.0.0"
   }
 }

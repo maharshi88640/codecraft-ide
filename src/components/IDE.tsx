@@ -1,10 +1,13 @@
 'use client'
 
-import React, { useState, useRef } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import Editor from '@monaco-editor/react'
-import { Play, File, Folder, Settings, Terminal } from 'lucide-react'
+import { Play, File, Folder, Settings, Terminal, Plus, Crown } from 'lucide-react'
+import { useUser, useClerk } from '@clerk/nextjs'
 import Console from '@/components/Console'
 import FileExplorer from '@/components/FileExplorer'
+import AuthButton from '@/components/AuthButton'
+import PremiumButton from '@/components/PremiumButton'
 
 interface FileNode {
   name: string
@@ -14,6 +17,17 @@ interface FileNode {
 }
 
 export default function IDE() {
+  const { user, isSignedIn } = useUser()
+  const [isPremium, setIsPremium] = useState(false)
+  const [showPremiumModal, setShowPremiumModal] = useState(false)
+  
+  // Check if user has premium (in real app, this would come from database/auth)
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search)
+    const premium = urlParams.get('premium') === 'activated'
+    setIsPremium(premium)
+  }, [])
+
   const [code, setCode] = useState(`// JavaScript Boilerplate
 function main() {
     console.log("Hello, World!");
@@ -29,13 +43,49 @@ main();`)
   const [output, setOutput] = useState<string[]>([])
   const [isRunning, setIsRunning] = useState(false)
   const [isEditorReady, setIsEditorReady] = useState(false)
+  const [showNewFileDialog, setShowNewFileDialog] = useState(false)
+  const [newFileName, setNewFileName] = useState('')
+  const [newFileLanguage, setNewFileLanguage] = useState('javascript')
   const [files, setFiles] = useState<FileNode[]>([
     {
       name: 'src',
       type: 'folder',
       children: [
-        { name: 'index.js', type: 'file', content: 'console.log("Hello, World!");' },
-        { name: 'app.py', type: 'file', content: 'print("Hello, Python!")' },
+        { 
+          name: 'index.js', 
+          type: 'file', 
+          content: `// JavaScript Boilerplate
+function main() {
+    console.log("Hello, World!");
+    
+    // Your code here
+    const message = "Welcome to Code IDE!";
+    console.log(message);
+}
+
+// Run the main function
+main();`
+        },
+        { 
+          name: 'script.py', 
+          type: 'file', 
+          content: `# Python Boilerplate
+def main():
+    """Main function to demonstrate Python basics"""
+    print("Hello, World!")
+    
+    # Your code here
+    message = "Welcome to Code IDE!"
+    print(message)
+    
+    # Example: List comprehension
+    numbers = [1, 2, 3, 4, 5]
+    squares = [x**2 for x in numbers]
+    print(f"Squares: {squares}")
+
+if __name__ == "__main__":
+    main()`
+        },
       ]
     },
     { name: 'README.md', type: 'file', content: '# Code IDE' }
@@ -429,46 +479,53 @@ greet "Code IDE User"`
     console.log('Monaco Editor mounted successfully')
   }
 
-  const detectLanguage = (filename: string, code: string): string => {
-    const extension = filename.split('.').pop()?.toLowerCase()
+  const createNewFile = () => {
+    if (!newFileName.trim()) return
     
-    if (extension) {
-      const langMap: { [key: string]: string } = {
-        'js': 'javascript',
-        'jsx': 'javascript',
-        'ts': 'typescript',
-        'tsx': 'typescript',
-        'py': 'python',
-        'java': 'java',
-        'cpp': 'cpp',
-        'c': 'c',
-        'cs': 'csharp',
-        'go': 'go',
-        'rs': 'rust',
-        'php': 'php',
-        'rb': 'ruby',
-        'swift': 'swift',
-        'kt': 'kotlin',
-        'scala': 'scala',
-        'html': 'html',
-        'css': 'css',
-        'json': 'json',
-        'xml': 'xml',
-        'sql': 'sql',
-        'sh': 'shell',
-        'md': 'markdown'
-      }
-      return langMap[extension] || 'plaintext'
+    const extension = getFileExtension(newFileLanguage)
+    const fileName = newFileName.includes('.') ? newFileName : `${newFileName}.${extension}`
+    const newFile: FileNode = {
+      name: fileName,
+      type: 'file',
+      content: getBoilerplate(newFileLanguage)
     }
     
-    if (code.includes('print(') || code.includes('def ')) return 'python'
-    if (code.includes('public class') || code.includes('import java.')) return 'java'
-    if (code.includes('#include') || code.includes('int main()')) return 'cpp'
-    if (code.includes('using System') || code.includes('namespace ')) return 'csharp'
-    if (code.includes('package main') || code.includes('func main()')) return 'go'
-    if (code.includes('fn main()') || code.includes('use std::')) return 'rust'
+    const updatedFiles = [...files]
+    const srcFolder = updatedFiles.find(f => f.name === 'src')
+    if (srcFolder && srcFolder.children) {
+      srcFolder.children.push(newFile)
+    } else {
+      updatedFiles.push(newFile)
+    }
     
-    return 'plaintext'
+    setFiles(updatedFiles)
+    setActiveFile(fileName)
+    setCode(getBoilerplate(newFileLanguage))
+    setLanguage(newFileLanguage)
+    setShowNewFileDialog(false)
+    setNewFileName('')
+  }
+
+  const getFileExtension = (language: string): string => {
+    const extensions: { [key: string]: string } = {
+      javascript: 'js',
+      typescript: 'ts',
+      python: 'py',
+      java: 'java',
+      cpp: 'cpp',
+      c: 'c',
+      csharp: 'cs',
+      go: 'go',
+      rust: 'rs',
+      php: 'php',
+      ruby: 'rb',
+      html: 'html',
+      css: 'css',
+      json: 'json',
+      sql: 'sql',
+      shell: 'sh'
+    }
+    return extensions[language] || 'txt'
   }
 
   const runCode = async () => {
@@ -506,8 +563,63 @@ greet "Code IDE User"`
       setActiveFile(file.name)
       if (file.content) {
         setCode(file.content)
-        setLanguage(detectLanguage(file.name, file.content))
+      } else {
+        // Load appropriate boilerplate based on file extension
+        const detectedLanguage = detectLanguageFromExtension(file.name)
+        setLanguage(detectedLanguage)
+        setCode(getBoilerplate(detectedLanguage))
       }
+    }
+  }
+
+  const detectLanguageFromExtension = (filename: string): string => {
+    const extension = filename.split('.').pop()?.toLowerCase()
+    
+    const langMap: Record<string, string> = {
+      'js': 'javascript',
+      'jsx': 'javascript',
+      'ts': 'typescript',
+      'tsx': 'typescript',
+      'py': 'python',
+      'java': 'java',
+      'cpp': 'cpp',
+      'c': 'c',
+      'cs': 'csharp',
+      'go': 'go',
+      'rs': 'rust',
+      'php': 'php',
+      'rb': 'ruby',
+      'html': 'html',
+      'css': 'css',
+      'json': 'json',
+      'sql': 'sql',
+      'sh': 'shell',
+      'md': 'markdown'
+    }
+    return langMap[extension] ?? 'plaintext'
+  }
+
+  const handleFileDelete = (fileName: string) => {
+    const updatedFiles = [...files]
+    
+    // Remove file from src folder if it exists there
+    const srcFolder = updatedFiles.find(f => f.name === 'src')
+    if (srcFolder && srcFolder.children) {
+      srcFolder.children = srcFolder.children.filter(f => f.name !== fileName)
+    }
+    
+    // Remove from root if it's there
+    const rootIndex = updatedFiles.findIndex(f => f.name === fileName)
+    if (rootIndex !== -1) {
+      updatedFiles.splice(rootIndex, 1)
+    }
+    
+    setFiles(updatedFiles)
+    
+    // If deleted file was active, clear editor
+    if (activeFile === fileName) {
+      setCode('')
+      setActiveFile('')
     }
   }
 
@@ -528,6 +640,20 @@ greet "Code IDE User"`
           </div>
         </div>
         <div className="flex items-center space-x-4">
+          {isSignedIn && <AuthButton />}
+          {!isPremium && (
+            <PremiumButton 
+              variant="header" 
+              className="ml-4"
+            />
+          )}
+          <button
+            onClick={() => setShowNewFileDialog(true)}
+            className="p-1 hover:bg-gray-600 rounded transition-colors"
+            title="New File"
+          >
+            <Plus className="w-4 h-4 text-gray-300" />
+          </button>
           <button
             onClick={runCode}
             disabled={isRunning}
@@ -543,11 +669,20 @@ greet "Code IDE User"`
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar */}
         <div className="w-56 bg-gradient-to-b from-gray-800 to-gray-900 border-r border-gray-700 flex flex-col">
-          <div className="flex items-center space-x-2 px-4 py-3 border-b border-gray-700 bg-gray-750">
-            <Folder className="w-4 h-4 text-yellow-500" />
-            <span className="text-sm font-semibold">Explorer</span>
+          <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700 bg-gray-750">
+            <div className="flex items-center space-x-2">
+              <Folder className="w-4 h-4 text-yellow-500" />
+              <span className="text-sm font-semibold">Explorer</span>
+            </div>
+            <button
+              onClick={() => setShowNewFileDialog(true)}
+              className="p-1 hover:bg-gray-600 rounded transition-colors"
+              title="New File"
+            >
+              <Plus className="w-4 h-4 text-gray-300" />
+            </button>
           </div>
-          <FileExplorer files={files} onFileSelect={handleFileSelect} activeFile={activeFile} />
+          <FileExplorer files={files} onFileSelect={handleFileSelect} onFileDelete={handleFileDelete} activeFile={activeFile} />
         </div>
 
         {/* Editor and Console */}
@@ -608,6 +743,127 @@ greet "Code IDE User"`
           </div>
         </div>
       </div>
+
+      {/* New File Dialog */}
+      {showNewFileDialog && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-gray-800 rounded-lg p-6 w-96 border border-gray-700">
+            <h3 className="text-lg font-semibold mb-4 text-gray-100">Create New File</h3>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-1">File Name</label>
+                <input
+                  type="text"
+                  value={newFileName}
+                  onChange={(e) => setNewFileName(e.target.value)}
+                  placeholder="Enter file name"
+                  className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                  onKeyPress={(e) => {
+                    if (e.key === 'Enter') {
+                      createNewFile()
+                    }
+                  }}
+                />
+              </div>
+              
+              <div>
+                <label className="block text-sm font-medium text-gray-300 mb-1">Language</label>
+                <select
+                  value={newFileLanguage}
+                  onChange={(e) => setNewFileLanguage(e.target.value)}
+                  className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded text-gray-100 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="javascript">JavaScript</option>
+                  <option value="typescript">TypeScript</option>
+                  <option value="python">Python</option>
+                  <option value="java">Java</option>
+                  <option value="cpp">C++</option>
+                  <option value="c">C</option>
+                  <option value="csharp">C#</option>
+                  <option value="go">Go</option>
+                  <option value="rust">Rust</option>
+                  <option value="php">PHP</option>
+                  <option value="ruby">Ruby</option>
+                  <option value="html">HTML</option>
+                  <option value="css">CSS</option>
+                  <option value="json">JSON</option>
+                  <option value="sql">SQL</option>
+                  <option value="shell">Shell</option>
+                </select>
+              </div>
+            </div>
+            
+            <div className="flex justify-end space-x-3 mt-6">
+              <button
+                onClick={() => setShowNewFileDialog(false)}
+                className="px-4 py-2 bg-gray-600 hover:bg-gray-700 rounded text-gray-100 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={createNewFile}
+                disabled={!newFileName.trim()}
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 disabled:cursor-not-allowed rounded text-white transition-colors"
+              >
+                Create
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Premium Features Modal */}
+      {showPremiumModal && !isPremium && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-gray-800 rounded-lg p-8 max-w-2xl border border-gray-700">
+            <div className="text-center mb-6">
+              <Crown className="w-16 h-16 text-yellow-400 mx-auto mb-4" />
+              <h2 className="text-2xl font-bold text-white mb-2">Unlock Premium Features</h2>
+              <p className="text-gray-300 mb-6">Get unlimited files, advanced themes, collaboration tools, and priority support.</p>
+            </div>
+            
+            <div className="space-y-4">
+              <div className="bg-gray-700 rounded-lg p-4">
+                <h3 className="text-lg font-semibold text-white mb-3">Premium Features</h3>
+                <ul className="space-y-2 text-gray-300">
+                  <li className="flex items-center space-x-2">
+                    <Crown className="w-4 h-4 text-yellow-400" />
+                    <span>Unlimited file projects</span>
+                  </li>
+                  <li className="flex items-center space-x-2">
+                    <Crown className="w-4 h-4 text-yellow-400" />
+                    <span>Advanced themes & customization</span>
+                  </li>
+                  <li className="flex items-center space-x-2">
+                    <Crown className="w-4 h-4 text-yellow-400" />
+                    <span>Real-time collaboration</span>
+                  </li>
+                  <li className="flex items-center space-x-2">
+                    <Crown className="w-4 h-4 text-yellow-400" />
+                    <span>Priority support & early access</span>
+                  </li>
+                  <li className="flex items-center space-x-2">
+                    <Crown className="w-4 h-4 text-yellow-400" />
+                    <span>Extended code execution limits</span>
+                  </li>
+                </ul>
+              </div>
+              
+              <div className="bg-gray-700 rounded-lg p-4">
+                <h3 className="text-lg font-semibold text-white mb-3">Choose Your Plan</h3>
+                <div className="space-y-3">
+                  <PremiumButton variant="standalone" className="w-full mb-3">
+                    Monthly - $9.99
+                  </PremiumButton>
+                  <PremiumButton variant="standalone" className="w-full mb-3">
+                    Annual - $99.99 (Save 17%)
+                  </PremiumButton>
+                </div>
+              </div>
+            </div>
+          </div>
+      )}
     </div>
   )
 }
